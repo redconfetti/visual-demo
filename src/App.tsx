@@ -1,9 +1,103 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { PerspectiveCamera, OrbitControls } from '@react-three/drei';
 import { MOUSE, Vector3 } from 'three';
 import { StormClouds } from './components/StormClouds';
+import backgroundImage from './background-image.jpg';
 import './App.css';
+
+type PaletteColor = readonly [number, number, number];
+
+const fallbackPalette: PaletteColor[] = [
+  [0.05, 0.05, 0.05],
+  [0.12, 0.12, 0.12],
+  [0.18, 0.18, 0.18],
+  [0.24, 0.24, 0.24],
+  [0.30, 0.30, 0.30],
+  [0.36, 0.36, 0.36],
+  [0.42, 0.42, 0.42],
+  [0.48, 0.48, 0.48],
+];
+
+function colorDistance(a: PaletteColor, b: PaletteColor) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function useImagePalette(imageUrl: string) {
+  const [palette, setPalette] = useState<PaletteColor[]>(fallbackPalette);
+
+  useEffect(() => {
+    let isMounted = true;
+    const image = new Image();
+
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+
+      if (!context) return;
+
+      canvas.width = 96;
+      canvas.height = 54;
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
+
+      for (let i = 0; i < imageData.length; i += 4) {
+        const r = imageData[i];
+        const g = imageData[i + 1];
+        const b = imageData[i + 2];
+        const key = `${r >> 4}-${g >> 4}-${b >> 4}`;
+        const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+
+        bucket.count += 1;
+        bucket.r += r;
+        bucket.g += g;
+        bucket.b += b;
+        buckets.set(key, bucket);
+      }
+
+      const candidates = [...buckets.values()]
+        .map((bucket) => [
+          bucket.r / bucket.count / 255,
+          bucket.g / bucket.count / 255,
+          bucket.b / bucket.count / 255,
+          bucket.count,
+        ] as const)
+        .sort((a, b) => b[3] - a[3]);
+
+      const nextPalette: PaletteColor[] = [];
+
+      for (const candidate of candidates) {
+        const color: PaletteColor = [candidate[0], candidate[1], candidate[2]];
+        const isDistinct = nextPalette.every((selected) => colorDistance(color, selected) > 0.08);
+
+        if (isDistinct) {
+          nextPalette.push(color);
+        }
+
+        if (nextPalette.length === 32) break;
+      }
+
+      for (const candidate of candidates) {
+        if (nextPalette.length === 32) break;
+        nextPalette.push([candidate[0], candidate[1], candidate[2]]);
+      }
+
+      if (isMounted && nextPalette.length > 0) {
+        setPalette(nextPalette);
+      }
+    };
+
+    image.src = imageUrl;
+
+    return () => {
+      isMounted = false;
+    };
+  }, [imageUrl]);
+
+  return palette;
+}
 
 function RightClickCameraDolly() {
   const { camera, gl } = useThree();
@@ -74,8 +168,19 @@ function RightClickCameraDolly() {
 }
 
 function App() {
+  const cloudPalette = useImagePalette(backgroundImage);
+
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#0b0c0e' }}>
+    <div
+      style={{
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: '#0b0c0e',
+        backgroundImage: `linear-gradient(rgba(5, 6, 8, 0.28), rgba(5, 6, 8, 0.48)), url(${backgroundImage})`,
+        backgroundPosition: 'center',
+        backgroundSize: 'cover',
+      }}
+    >
       <Canvas
         gl={{
           antialias: true,
@@ -83,6 +188,7 @@ function App() {
           stencil: false,
           depth: true,
         }}
+        onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
         onContextMenu={(event) => event.preventDefault()}
       >
         <PerspectiveCamera 
@@ -119,7 +225,7 @@ function App() {
         />
         
         <Suspense fallback={null}>
-          <StormClouds />
+          <StormClouds colorPalette={cloudPalette} />
         </Suspense>
         <RightClickCameraDolly />
         

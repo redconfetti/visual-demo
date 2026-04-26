@@ -8,6 +8,8 @@ const cloudZScale = 0.88;
 const cloudRadius = 95;
 const centerCollisionRadius = 2.5;
 
+type PaletteColor = readonly [number, number, number];
+
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
@@ -16,12 +18,17 @@ function randomFromIndex(index: number, seed: number): number {
   return noise3D(index * 17.17, seed * 31.31, index * 0.73, seed);
 }
 
-function setParticleGrey(colors: Float32Array, index: number) {
-  const grey = Math.pow(randomFromIndex(index, 30), 1.35) * 0.6;
+function setParticleColor(
+  colors: Float32Array,
+  index: number,
+  colorPalette: readonly PaletteColor[],
+  seed: number
+) {
+  const color = colorPalette[Math.floor(randomFromIndex(index, seed) * colorPalette.length)];
 
-  colors[index * 3] = grey;
-  colors[index * 3 + 1] = grey;
-  colors[index * 3 + 2] = grey;
+  colors[index * 3] = color[0];
+  colors[index * 3 + 1] = color[1];
+  colors[index * 3 + 2] = color[2];
 }
 
 function setParticleOnBlanket(
@@ -46,12 +53,19 @@ function setParticleOnBlanket(
   positions[index * 3 + 2] = z;
 }
 
-function respawnParticleAtEdge(positions: Float32Array, index: number, time: number) {
+function respawnParticleAtEdge(
+  positions: Float32Array,
+  colors: Float32Array,
+  index: number,
+  time: number,
+  colorPalette: readonly PaletteColor[]
+) {
   const seed = time * 200 + index * 0.01;
   const angle = randomFromIndex(index, 20 + seed) * Math.PI * 2;
   const normalizedRadius = 0.82 + randomFromIndex(index, 21 + seed) * 0.18;
 
   setParticleOnBlanket(positions, index, normalizedRadius, angle, 22 + seed);
+  setParticleColor(colors, index, colorPalette, 23 + seed);
 }
 
 // Simplex-like 3D noise function for better cloud formations
@@ -77,7 +91,13 @@ function fbm(x: number, y: number, z: number, octaves: number = 4): number {
   return value / maxValue;
 }
 
-function createStormCloudData() {
+function getPaletteKey(colorPalette: readonly PaletteColor[]) {
+  return colorPalette
+    .map((color) => color.map((channel) => channel.toFixed(3)).join(','))
+    .join('|');
+}
+
+function createStormCloudData(colorPalette: readonly PaletteColor[]) {
   const particleCount = 45000;
   const positions = new Float32Array(particleCount * 3);
   const colors = new Float32Array(particleCount * 3);
@@ -89,28 +109,49 @@ function createStormCloudData() {
     const normalizedRadius = clamp01(radiusVariation + radialNoise * 0.08);
 
     setParticleOnBlanket(positions, i, normalizedRadius, angle, 7);
-    setParticleGrey(colors, i);
+    setParticleColor(colors, i, colorPalette, 30);
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  return { geometry, particleCount };
+  return { geometry, particleCount, colorPalette };
 }
 
-const stormCloudData = createStormCloudData();
+const stormCloudDataCache = new Map<string, ReturnType<typeof createStormCloudData>>();
 
-export function StormClouds() {
+function getStormCloudData(colorPalette: readonly PaletteColor[]) {
+  const paletteKey = getPaletteKey(colorPalette);
+  const cachedData = stormCloudDataCache.get(paletteKey);
+
+  if (cachedData) {
+    return cachedData;
+  }
+
+  const stormCloudData = createStormCloudData(colorPalette);
+  stormCloudDataCache.set(paletteKey, stormCloudData);
+
+  return stormCloudData;
+}
+
+interface StormCloudsProps {
+  colorPalette: readonly PaletteColor[];
+}
+
+export function StormClouds({ colorPalette }: StormCloudsProps) {
   const pointsRef = useRef<Points>(null);
   const timeRef = useRef(0);
-  const { geometry, particleCount } = stormCloudData;
+  const { geometry, particleCount } = getStormCloudData(colorPalette);
 
   useFrame(() => {
     if (!pointsRef.current) return;
 
     const positionAttribute = geometry.getAttribute('position');
+    const colorAttribute = geometry.getAttribute('color');
     const posArray = positionAttribute.array as Float32Array;
+    const colorArray = colorAttribute.array as Float32Array;
+    let colorNeedsUpdate = false;
 
     timeRef.current += 0.0005;
 
@@ -122,7 +163,8 @@ export function StormClouds() {
       const distFromCenter = Math.sqrt(scaledX * scaledX + scaledZ * scaledZ);
       
       if (distFromCenter < centerCollisionRadius) {
-        respawnParticleAtEdge(posArray, i, timeRef.current);
+        respawnParticleAtEdge(posArray, colorArray, i, timeRef.current, colorPalette);
+        colorNeedsUpdate = true;
       } else {
         const angle = Math.atan2(scaledZ, scaledX);
         const normalizedDistance = clamp01(distFromCenter / cloudRadius);
@@ -143,6 +185,7 @@ export function StormClouds() {
     }
 
     positionAttribute.needsUpdate = true;
+    colorAttribute.needsUpdate = colorNeedsUpdate;
   });
 
   return (
