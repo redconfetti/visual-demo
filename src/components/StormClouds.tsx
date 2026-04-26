@@ -4,13 +4,13 @@ import { Color, Points } from 'three';
 import * as THREE from 'three';
 
 const colorPalette = [
-  new Color(0x1a1a2e),
-  new Color(0x2d2d4a),
-  new Color(0x3d3d5c),
-  new Color(0x4a4a6a),
-  new Color(0x5a6a8a),
-  new Color(0x6a7a9a),
-  new Color(0x4a6a8a),
+  new Color(0x17181c),
+  new Color(0x24262b),
+  new Color(0x343840),
+  new Color(0x4b5058),
+  new Color(0x666b72),
+  new Color(0x858a91),
+  new Color(0xa2a7ad),
 ];
 
 function clamp01(value: number): number {
@@ -85,16 +85,21 @@ function createStormCloudData() {
 
   for (let i = 0; i < particleCount; i++) {
     const angle = randomFromIndex(i, 1) * Math.PI * 2;
-    const radiusVariation = randomFromIndex(i, 2);
+    const radiusVariation = Math.sqrt(randomFromIndex(i, 2));
+    const radialNoise = fbm(Math.cos(angle) * 1.4, radiusVariation * 2, Math.sin(angle) * 1.4, 3);
 
-    const baseRadius = 40 + radiusVariation * 40;
-    const spiralTwist = angle + radiusVariation * 8 * Math.sin(radiusVariation * Math.PI);
+    const normalizedRadius = clamp01(radiusVariation + radialNoise * 0.08);
+    const baseRadius = normalizedRadius * 95;
+    const centerPull = 1 - normalizedRadius;
+    const spiralTwist = angle + centerPull * centerPull * 4.5;
 
-    const x = Math.cos(spiralTwist) * baseRadius;
-    const z = Math.sin(spiralTwist) * baseRadius;
+    const x = Math.cos(spiralTwist) * baseRadius * 1.18;
+    const z = Math.sin(spiralTwist) * baseRadius * 0.88;
 
-    const verticalDistortion = fbm(x * 0.02, radiusVariation * 10, z * 0.02, 3);
-    const y = 20 + radiusVariation * 60 - verticalDistortion * 30;
+    const verticalDistortion = fbm(x * 0.018, normalizedRadius * 8, z * 0.018, 4);
+    const centerVertex = Math.pow(centerPull, 2.6) * 18;
+    const softLayering = (randomFromIndex(i, 7) - 0.5) * 9;
+    const y = centerVertex + verticalDistortion * 10 + softLayering;
 
     positions[i * 3] = x;
     positions[i * 3 + 1] = y;
@@ -144,24 +149,27 @@ export function StormClouds() {
     timeRef.current += 0.0005;
 
     for (let i = 0; i < particleCount; i++) {
-      const spiralInfluence = Math.sin(timeRef.current + i * 0.001) * 0.02;
+      const spiralInfluence = Math.sin(timeRef.current + i * 0.001) * 0.045;
       const centerX = posArray[i * 3];
       const centerZ = posArray[i * 3 + 2];
       const distFromCenter = Math.sqrt(centerX * centerX + centerZ * centerZ);
       
       if (distFromCenter > 0.1) {
         const angle = Math.atan2(centerZ, centerX);
-        const drift = 0.003 + randomFromIndex(i, 6) * 0.006;
-        posArray[i * 3] += Math.cos(angle + spiralInfluence) * drift;
-        posArray[i * 3 + 2] += Math.sin(angle + spiralInfluence) * drift;
+        const tangent = angle + Math.PI * 0.5 + spiralInfluence;
+        const swirl = 0.004 + randomFromIndex(i, 6) * 0.007;
+        const radialBreathing = Math.sin(timeRef.current * 7 + i * 0.017) * 0.0015;
+
+        posArray[i * 3] += Math.cos(tangent) * swirl + Math.cos(angle) * radialBreathing;
+        posArray[i * 3 + 2] += Math.sin(tangent) * swirl + Math.sin(angle) * radialBreathing;
       }
 
       posArray[i * 3 + 1] += Math.sin(timeRef.current * 10 + i * 0.013) * 0.0005;
 
-      if (posArray[i * 3] > 100) posArray[i * 3] = -100;
-      if (posArray[i * 3] < -100) posArray[i * 3] = 100;
-      if (posArray[i * 3 + 2] > 100) posArray[i * 3 + 2] = -100;
-      if (posArray[i * 3 + 2] < -100) posArray[i * 3 + 2] = 100;
+      if (posArray[i * 3] > 115) posArray[i * 3] = 115;
+      if (posArray[i * 3] < -115) posArray[i * 3] = -115;
+      if (posArray[i * 3 + 2] > 90) posArray[i * 3 + 2] = 90;
+      if (posArray[i * 3 + 2] < -90) posArray[i * 3 + 2] = -90;
 
       const noiseSample = fbm(
         posArray[i * 3] * 0.015,
