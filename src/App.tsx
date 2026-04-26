@@ -6,42 +6,60 @@ import './App.css';
 
 function App() {
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#1a1a2e' }}>
-      <Canvas>
+    <div style={{ width: '100vw', height: '100vh', background: '#0a0a0f' }}>
+      <Canvas
+        gl={{
+          antialias: true,
+          alpha: true,
+          stencil: false,
+          depth: true,
+        }}
+      >
         <PerspectiveCamera 
           makeDefault 
-          position={[0, 5, 50]} 
-          fov={60}
+          position={[0, 40, 80]} 
+          fov={55}
+          near={0.1}
+          far={500}
         />
         
-        {/* Ambient light for overall illumination */}
-        <ambientLight intensity={0.6} color={0x8899ff} />
+        {/* Diffuse ambient light for overall atmospheric illumination */}
+        <ambientLight intensity={0.25} color={0x5a6a8a} />
         
-        {/* Directional light to create shadows and depth */}
+        {/* Main directional light from a high distant angle - subtle and diffuse */}
         <directionalLight 
-          position={[50, 80, 50]} 
-          intensity={1} 
-          color={0xffffff}
+          position={[100, 120, 80]} 
+          intensity={0.45} 
+          color={0x8a9aaa}
           castShadow
         />
         
-        {/* Additional light from below for dramatic effect */}
+        {/* Secondary directional light from below for rim lighting on cloud edges */}
         <directionalLight
-          position={[-30, -20, -30]}
-          intensity={0.4}
-          color={0xff9900}
+          position={[-80, -40, -60]}
+          intensity={0.25}
+          color={0x6a7a9a}
+        />
+
+        {/* Subtle light from the side for edge highlighting */}
+        <directionalLight
+          position={[150, 50, 0]}
+          intensity={0.15}
+          color={0x7a8aaa}
         />
         
         <Suspense fallback={null}>
           <StormClouds />
         </Suspense>
         
-        {/* Optional: Add subtle interactive control */}
+        {/* Subtle camera movement to enhance the vortex effect */}
         <OrbitControls 
           autoRotate 
-          autoRotateSpeed={0.5}
-          enableZoom={false}
+          autoRotateSpeed={0.15}
+          enableZoom={true}
           enablePan={false}
+          maxDistance={250}
+          minDistance={30}
         />
       </Canvas>
     </div>
